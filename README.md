@@ -1,4 +1,4 @@
-# Sales Qualifying & Visit Scheduler
+# Sales Multi-Agent Demo — Voyage AI + MongoDB
 
 A multi-agent demo for real-estate sales. A customer chats with an AI agent that
 **qualifies** them (rent/buy, location, budget), helps them **pick a property**
@@ -14,21 +14,70 @@ a _scheduling_ agent), **Anthropic Claude**, **Voyage AI** embeddings, and
 
 The repo has two services:
 
-| Service     | Stack                         | Port     | Path     |
-| ----------- | ----------------------------- | -------- | -------- |
-| Backend API | Deno + TypeScript + LangGraph | **4000** | `back/`  |
-| Frontend    | Next.js                       | **3000** | `front/` |
+| Service     | Stack                                                              | Port     | Path     |
+| ----------- | ------------------------------------------------------------------ | -------- | -------- |
+| Backend API | Deno + TypeScript + LangGraph + Claude + Voyage AI + MongoDB Atlas | **4000** | `back/`  |
+| Frontend    | Next.js                                                            | **3000** | `front/` |
 
 ## Architecture
 
-```
-Browser ──▶ Next.js (:3000) ──/api/* proxy──▶ Deno API (:4000) ──▶ MongoDB Atlas (Vector Search)
-                                                                 ├─▶ Anthropic Claude (LLM)
-                                                                 └─▶ Voyage AI (embeddings)
+```mermaid
+flowchart LR
+    Browser([Browser])
+    subgraph Frontend["Next.js · :3000"]
+        Proxy["/api/* proxy"]
+    end
+    subgraph Backend["Deno API · :4000"]
+        API["LangGraph supervisor<br/>+ stage agents"]
+    end
+    Mongo[("MongoDB Atlas<br/>Vector Search")]
+    Claude["Anthropic Claude<br/>(LLM)"]
+    Voyage["Voyage AI<br/>(embeddings)"]
+
+    Browser --> Proxy
+    Proxy -->|HTTP| API
+    API --> Mongo
+    API --> Claude
+    API --> Voyage
 ```
 
 The frontend never calls the backend directly: it proxies `/api/*` to the Deno
 service using the `BACK_SERVICE_*` env vars (see below).
+
+Inside the backend, a LangGraph supervisor routes each turn to the right stage
+agent:
+
+```mermaid
+flowchart TD
+    Supervisor{{"Supervisor<br/>(router)"}}
+    Qualify["Qualifying agent<br/>rent/buy · location · budget"]
+    Schedule["Scheduling agent<br/>availability · booking"]
+
+    Supervisor -->|needs qualifying| Qualify
+    Supervisor -->|ready to book| Schedule
+    Qualify -.->|qualified| Supervisor
+    Schedule -.->|booked| Supervisor
+```
+
+## Guardrails — scoped database access
+
+The LLM never issues raw database queries. It can only reach MongoDB through a
+fixed set of **typed, predefined tools**, which keeps data access scoped and safe:
+
+- **Typed tool schemas (zod).** Each tool exposes a narrow, validated interface.
+  `property_search`, for example, only accepts `query`, `type`
+  (`renting`/`selling`), `maxBudget`, and `city` — the model can't pass raw
+  filters, operators, or collection names.
+- **The repo builds the query, not the model.** The Mongo repository assembles
+  the `$vectorSearch` filter from those typed params only (`type`, `price <=
+  budget`). The model's free-text `query` is used solely to compute the
+  embedding, never as a query operator.
+- **Bounded results.** Searches run with a fixed `numCandidates`/`limit`, and
+  internal fields (`embeddings`, `_id`) are projected out — no way to pull the
+  whole collection or leak internal data.
+
+The net effect: the agent is boxed into a small, parameterized set of operations
+against the database and cannot discover or reach anything outside them.
 
 ## Scope & limitations
 
@@ -67,7 +116,8 @@ agent-availability service, etc.) when moving beyond the demo.
 
 ## 1. Backend (`back/`, port 4000)
 
-Create `back/.env.local`:
+Create `back/.env` or `back/.env.local` (the latter is git-ignored, so it's the
+safer choice):
 
 ```bash
 ANTHROPIC_APIKEY=sk-ant-...
@@ -81,17 +131,16 @@ collection, and the `property_vector_index` Atlas vector index:
 
 ```bash
 cd back
-deno run -A ./migrations/main.ts
+sh ./migrate.sh
 ```
 
 Start the API:
 
 ```bash
-deno run -A ./src/main.ts      # or: sh dev.sh   (watch mode)
+sh ./dev.sh      # watch mode
 ```
 
-The API listens on **http://localhost:4000**. (To produce a binary:
-`sh ./compile.sh`.)
+The API listens on **http://localhost:4000**.
 
 ## 2. Frontend (`front/`, port 3000)
 
@@ -103,7 +152,7 @@ BACK_SERVICE_HOST=localhost
 BACK_SERVICE_PORT=4000
 ```
 
-Install and run:
+Install dependencies and start the dev server (npm shown; bun works too):
 
 ```bash
 cd front
@@ -161,10 +210,13 @@ As you chat, the customer's opportunity moves across the board.
 - **Semantic search returns nothing at first** — the Atlas vector index can take
   a minute to finish building after the migration; wait until it's `READY`.
 - **Ports busy** — `4000` (backend) and `3000` (frontend) must be free.
-- **Missing collections/indexes** — re-run `deno run -A ./migrations/main.ts`
-  (it's idempotent).
+- **Missing collections/indexes** — re-run `sh ./migrate.sh` (it's idempotent).
 
 ## More
 
 See [`back/CLAUDE.md`](back/CLAUDE.md) for backend architecture, routes, and
 conventions.
+
+## License
+
+[MIT](LICENSE) © Daniel Froz
