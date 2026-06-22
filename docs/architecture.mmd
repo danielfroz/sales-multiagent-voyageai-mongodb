@@ -1,0 +1,17 @@
+flowchart LR
+    Browser([Browser])
+    subgraph Frontend["Next.js · :3000"]
+        Proxy["/api/* proxy"]
+    end
+    subgraph Backend["Deno API · :4000"]
+        API["LangGraph supervisor<br/>+ stage agents"]
+    end
+    Mongo[("MongoDB Atlas<br/>Vector Search")]
+    Claude["Anthropic Claude<br/>(LLM)"]
+    Voyage["Voyage AI<br/>(embeddings)"]
+
+    Browser --> Proxy
+    Proxy -->|HTTP| API
+    API --> Mongo
+    API --> Claude
+    API --> Voyage

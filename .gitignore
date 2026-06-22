@@ -1,3 +1,4 @@
+**/.claude/*.local.json
 back/node_modules
 back/bin
 front/.next

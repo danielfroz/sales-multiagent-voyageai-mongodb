@@ -1,0 +1,9 @@
+flowchart TD
+    Supervisor{{"Supervisor<br/>(router)"}}
+    Qualify["Qualifying agent<br/>rent/buy · location · budget"]
+    Schedule["Scheduling agent<br/>availability · booking"]
+
+    Supervisor -->|needs qualifying| Qualify
+    Supervisor -->|ready to book| Schedule
+    Qualify -.->|qualified| Supervisor
+    Schedule -.->|booked| Supervisor

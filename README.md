@@ -21,25 +21,7 @@ The repo has two services:
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    Browser([Browser])
-    subgraph Frontend["Next.js · :3000"]
-        Proxy["/api/* proxy"]
-    end
-    subgraph Backend["Deno API · :4000"]
-        API["LangGraph supervisor<br/>+ stage agents"]
-    end
-    Mongo[("MongoDB Atlas<br/>Vector Search")]
-    Claude["Anthropic Claude<br/>(LLM)"]
-    Voyage["Voyage AI<br/>(embeddings)"]
-
-    Browser --> Proxy
-    Proxy -->|HTTP| API
-    API --> Mongo
-    API --> Claude
-    API --> Voyage
-```
+![Architecture diagram](docs/architecture.svg)
 
 The frontend never calls the backend directly: it proxies `/api/*` to the Deno
 service using the `BACK_SERVICE_*` env vars (see below).
@@ -47,17 +29,7 @@ service using the `BACK_SERVICE_*` env vars (see below).
 Inside the backend, a LangGraph supervisor routes each turn to the right stage
 agent:
 
-```mermaid
-flowchart TD
-    Supervisor{{"Supervisor<br/>(router)"}}
-    Qualify["Qualifying agent<br/>rent/buy · location · budget"]
-    Schedule["Scheduling agent<br/>availability · booking"]
-
-    Supervisor -->|needs qualifying| Qualify
-    Supervisor -->|ready to book| Schedule
-    Qualify -.->|qualified| Supervisor
-    Schedule -.->|booked| Supervisor
-```
+![Agent flow diagram](docs/agent-flow.svg)
 
 ## Guardrails — scoped database access
 
