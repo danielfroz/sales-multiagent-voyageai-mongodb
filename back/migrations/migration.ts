@@ -8,12 +8,12 @@
  * - vectorIndex(): reconciles a named Atlas vector search index. Drops and
  *   recreates only when the definition has actually changed.
  */
-import * as Inits from "@/inits/index.ts";
+import { ApikeysInit, MongoInit } from "@/inits/index.ts";
 import { Types } from "@/types.ts";
 import { container } from "@danielfroz/sloth";
 import { load } from "@std/dotenv";
 import { exists } from "@std/fs";
-import type { Collection, CreateIndexesOptions, Db } from "mongodb";
+import type { Collection, CreateIndexesOptions, Db, TimeSeriesCollectionOptions } from "mongodb";
 
 let _db: Db | null = null
 
@@ -34,8 +34,8 @@ export async function connect(): Promise<void> {
     }
   }
 
-  await Inits.Apikeys.init()
-  await Inits.Mongo.init()
+  await new ApikeysInit().init()
+  await new MongoInit().init()
 
   _db = container.resolve(Types.Mongo.Db)
   log().info({ msg: 'mongo connected', database: _db.databaseName })
@@ -50,9 +50,11 @@ export async function index(collection: string, specs: IndexSpec[]): Promise<voi
   const coll = db().collection(collection)
   const l = log().child({ mod: 'migration.index', collection })
 
-  // ensures that the collection exists
-  await coll.insertOne({ _id: 1 })
-  await coll.deleteOne({ _id: 1 })
+  // ensures a regular collection exists before reconciling indexes. Skipped when
+  // it already exists (e.g. a time series collection created earlier).
+  if (!(await collectionExists(collection))) {
+    await db().createCollection(collection)
+  }
 
   const existing = (await coll.listIndexes().toArray()).filter(e => e.name !== '_id_')
 
@@ -85,6 +87,35 @@ export async function index(collection: string, specs: IndexSpec[]): Promise<voi
     l.info({ msg: 'creating', keys: spec.keys, options: spec.options })
     await coll.createIndex(spec.keys, spec.options ?? {})
   }
+}
+
+async function collectionExists(name: string): Promise<boolean> {
+  const found = await db().listCollections({ name }).toArray()
+  return found.length > 0
+}
+
+/**
+ * Idempotently creates a time series collection. If a non-time-series collection
+ * of the same name already exists it is DROPPED and recreated (time series
+ * creation is not in-place) — this discards that collection's documents.
+ */
+export async function timeseriesCollection(
+  collection: string,
+  timeseries: TimeSeriesCollectionOptions,
+): Promise<void> {
+  const l = log().child({ mod: 'migration.timeseries', collection })
+  const existing = await db().listCollections({ name: collection }).toArray()
+  if (existing.length > 0) {
+    const type = (existing[0] as { type?: string }).type
+    if (type === 'timeseries') {
+      l.info({ msg: 'up to date (time series)' })
+      return
+    }
+    l.info({ msg: 'dropping non-time-series collection to recreate as time series (data discarded)', type })
+    await db().collection(collection).drop()
+  }
+  l.info({ msg: 'creating time series collection', timeseries })
+  await db().createCollection(collection, { timeseries })
 }
 
 export async function vectorIndex(

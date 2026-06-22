@@ -63,22 +63,22 @@ export class AddHandler implements CommandHandler<AddCommand, AddCommandResult> 
 
     const graph = getGraph()
 
-    // Load or recover opportunity
+    // Resolve the conversation's opportunity (stable id) for this turn.
     let opportunity = await this.ropp.get({ id: sessionid })
     if(!opportunity) {
-      // Check if customer has an active (non-abandoned) opportunity to resume
+      // Check if customer has an active (non-abandoned) opportunity to resume from...
       const existing = await this.ropp.getActiveByCustomer({ customer: customer.id })
       if(existing) {
-        log.info({ msg: 'chat.MessageAdd.resuming', opportunity: existing.id, status: existing.status })
+        log.info({ msg: 'chat resuming', session: sessionid, opportunity: existing.id, status: existing.status })
         opportunity = existing
       }
       else {
         opportunity = {
           id: sessionid,
           customer,
-          operation: null,
-          location: null,
-          budget: null,
+          operation: undefined,
+          location: undefined,
+          budget: undefined,
           status: 'qualifying',
           created: new Date(),
           updated: new Date(),
@@ -86,7 +86,7 @@ export class AddHandler implements CommandHandler<AddCommand, AddCommandResult> 
       }
     }
 
-    // Store inbound message
+    // Store inbound message once — retries below must not duplicate it.
     await this.rmsg.save({
       message: {
         id,
@@ -98,72 +98,95 @@ export class AddHandler implements CommandHandler<AddCommand, AddCommandResult> 
       },
     })
 
-    // Load only messages newer than the summary cursor — anything older is already in opportunity.summary.
-    const unsummarized = await this.rmsg.list({
-      customer: customer.id,
-      opportunity: opportunity.id,
-      since: opportunity.summaryUntilCreated,
-    })
+    // Optimistic concurrency: a concurrent turn on the same conversation makes
+    // ropp.save throw a 'conflict'. Reload fresh state and re-run the turn.
+    const MAX_ATTEMPTS = 3
+    for(let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      if(attempt > 1) {
+        // A competing write won; reload the now-persisted opportunity (fresh version).
+        opportunity = await this.ropp.get({ id: opportunity.id }) ?? opportunity
+      }
 
-    // Sliding window: keep the most recent N messages verbatim. Anything older is rolled into the summary.
-    if(unsummarized.length > MESSAGE_WINDOW_SIZE) {
-      const windowStart = unsummarized.length - MESSAGE_WINDOW_SIZE
-      const toSummarize = unsummarized.slice(0, windowStart)
-      log.info({ msg: 'summarizing evicted messages', count: toSummarize.length })
-      const newSummary = await summarizeConversation(opportunity.summary ?? '', toSummarize)
-      opportunity.summary = newSummary
-      opportunity.summaryUntilCreated = toSummarize[toSummarize.length - 1].created
-    }
+      // Load only messages newer than the summary cursor — anything older is already in opportunity.summary.
+      const unsummarized = await this.rmsg.list({
+        customer: customer.id,
+        opportunity: opportunity.id,
+        since: opportunity.summaryUntilCreated ? new Date(opportunity.summaryUntilCreated) : undefined,
+      })
 
-    const recent = unsummarized.slice(Math.max(0, unsummarized.length - MESSAGE_WINDOW_SIZE))
-    const messages: BaseMessage[] = recent.map(m =>
-      m.role === 'human' ? new HumanMessage(m.content) : new AIMessage(m.content)
-    )
+      // Sliding window: keep the most recent N messages verbatim. Anything older is rolled into the summary.
+      if(unsummarized.length > MESSAGE_WINDOW_SIZE) {
+        const windowStart = unsummarized.length - MESSAGE_WINDOW_SIZE
+        const toSummarize = unsummarized.slice(0, windowStart)
+        log.info({ msg: 'summarizing evicted messages', count: toSummarize.length })
+        const newSummary = await summarizeConversation(opportunity.summary ?? '', toSummarize)
+        opportunity.summary = newSummary
+        opportunity.summaryUntilCreated = toSummarize[toSummarize.length - 1].created
+      }
 
-    const result = await graph.invoke({
-      messages,
-      opportunity,
-    })
+      const recent = unsummarized.slice(Math.max(0, unsummarized.length - MESSAGE_WINDOW_SIZE))
+      const messages: BaseMessage[] = recent.map(m =>
+        m.role === 'human' ? new HumanMessage(m.content) : new AIMessage(m.content)
+      )
 
-    // Persist updated opportunity
-    await this.ropp.save({ opportunity: result.opportunity })
+      const result = await graph.invoke({
+        messages,
+        opportunity,
+      })
 
-    // Get the last AI message
-    const aiMessages = result.messages.filter(
-      // deno-lint-ignore no-explicit-any
-      (m: any) => m._getType?.() === 'ai' || m.constructor?.name === 'AIMessage'
-    )
-    const lastAiMessage = aiMessages[aiMessages.length - 1]
-    const reply = typeof lastAiMessage?.content === 'string'
-      ? lastAiMessage.content
-      : JSON.stringify(lastAiMessage?.content ?? '')
+      // Persist updated opportunity (version-guarded).
+      try {
+        await this.ropp.save({ opportunity: result.opportunity })
+      }
+      catch(e) {
+        if(e instanceof Errors.CodeError && e.code === 'conflict' && attempt < MAX_ATTEMPTS) {
+          log.info({ msg: 'chat.MessageAdd.conflict, retrying', attempt })
+          continue
+        }
+        throw e
+      }
 
-    // Store AI reply
-    await this.rmsg.save({
-      message: {
-        id: v7.generate(),
-        opportunity: result.opportunity.id,
-        customer,
-        role: 'ai',
-        content: reply,
+      // Get the last AI message
+      const aiMessages = result.messages.filter(
+        // deno-lint-ignore no-explicit-any
+        (m: any) => m._getType?.() === 'ai' || m.constructor?.name === 'AIMessage'
+      )
+      const lastAiMessage = aiMessages[aiMessages.length - 1]
+      const reply = typeof lastAiMessage?.content === 'string'
+        ? lastAiMessage.content
+        : JSON.stringify(lastAiMessage?.content ?? '')
+
+      // Store AI reply
+      await this.rmsg.save({
+        message: {
+          id: v7.generate(),
+          opportunity: result.opportunity.id,
+          customer,
+          role: 'ai',
+          content: reply,
+          stage: result.stage,
+          created: new Date(),
+        },
+      })
+
+      log.info({
+        msg: 'chat.MessageAdd.reply',
+        opportunity: opportunity.id,
         stage: result.stage,
-        created: new Date(),
-      },
-    })
+        reply: reply.substring(0, 100)
+      })
 
-    log.info({
-      msg: 'chat.MessageAdd.reply',
-      opportunity: opportunity.id,
-      stage: result.stage,
-      reply: reply.substring(0, 100)
-    })
-
-    return {
-      id,
-      sid,
-      reply,
-      stage: result.stage,
-      opportunity: result.opportunity,
+      return {
+        id,
+        sid,
+        reply,
+        stage: result.stage,
+        opportunity: result.opportunity,
+      }
     }
+
+    // All attempts conflicted.
+    log.error({ msg: 'conflict resolution problem', opportunity: opportunity?.id, attempts: MAX_ATTEMPTS })
+    throw new Errors.CodeError('conflict', `opportunity could not be saved`)
   }
 }

@@ -12,19 +12,18 @@ export const GraphState = z.object({
 
   opportunity: withLangGraph(z.custom<Opportunity>(), {
     reducer: {
-      fn: (prev: Opportunity, next: Partial<Opportunity>) => ({
+      // Return type annotated as Opportunity so the channel's value type matches
+      // the schema (Date|string) instead of being narrowed to Date by `new Date()`.
+      fn: (prev: Opportunity, next: Partial<Opportunity>): Opportunity => ({
         ...prev,
         ...next,
         updated: new Date(),
       }),
     },
-    default: () => ({
+    default: (): Opportunity => ({
       id: '',
       customer: { id: '', name: '', mobile: '' },
-      operation: null,
-      location: null,
-      budget: null,
-      status: 'qualifying' as const,
+      status: 'qualifying',
       created: new Date(),
       updated: new Date(),
     }),

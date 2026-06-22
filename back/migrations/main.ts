@@ -1,18 +1,27 @@
-import * as Inits from "@/inits/index.ts";
+import { LogInit } from "@/inits/index.ts";
 import { Types } from "@/types.ts";
 import { container } from "@danielfroz/sloth";
-import { connect, index, vectorIndex } from "./migration.ts";
+import { connect, index, timeseriesCollection, vectorIndex } from "./migration.ts";
 
 async function run() {
-  await Inits.Log.init()
+  await new LogInit().init()
   const log = container.resolve(Types.Log)
 
   await connect()
 
   log.info({ collection: 'message' })
+  // Time series collection: append-only chat log, time-ordered by `created`.
+  // metaField `meta` = { customer: <customer.id>, opportunity }. 1h bucket span,
+  // minute rounding. Time series collections cannot have unique indexes.
+  // 'seconds' granularity → 1-hour max bucket span (standard, no custom bucket params).
+  await timeseriesCollection('message', {
+    timeField: 'created',
+    metaField: 'meta',
+    granularity: 'seconds',
+  })
   await index('message', [
-    { keys: { id: 1 }, options: { unique: true } },
-    { keys: { 'customer.id': 1, opportunity: 1, created: 1 } },
+    { keys: { 'meta.opportunity': 1, created: 1 } },
+    { keys: { 'meta.customer': 1, created: 1 } },
   ])
 
   log.info({ collection: 'customer' })

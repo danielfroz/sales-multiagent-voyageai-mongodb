@@ -5,11 +5,11 @@ export interface Opportunity {
     name: string
     mobile: string
   }
-  created: Date
-  updated: Date
-  operation: 'buy' | 'rent' | null
-  location: string | null
-  budget: number | null
+  created: Date|string
+  updated: Date|string
+  operation?: Opportunity.Operation
+  location?: string 
+  budget?: number
   property?: {
     id: string
     name: string
@@ -17,7 +17,17 @@ export interface Opportunity {
     price: number
     size: number
   }
-  status: 'qualifying' | 'scheduling' | 'completed'
+  status: Opportunity.Status
   summary?: string
-  summaryUntilCreated?: Date
+  summaryUntilCreated?: Date|string
+  /** Optimistic-concurrency version. Incremented on each persisted save. */
+  version?: number
+}
+
+export namespace Opportunity {
+  export const Operations = [ 'buy', 'rent' ] as const
+  export type Operation = typeof Operations[number]
+
+  export const Statuses = [ 'qualifying', 'scheduling', 'completed' ] as const
+  export type Status = typeof Statuses[number]
 }
