@@ -6,8 +6,13 @@ export interface Message {
     name: string
     mobile: string
   }
-  role: 'human' | 'ai'
+  role: Message.Role
   content: string
   stage?: string
-  created: Date
+  created: Date|string
+}
+
+export namespace Message {
+  export const Roles = [ 'human', 'ai' ] as const
+  export type Role = typeof Roles[number]
 }

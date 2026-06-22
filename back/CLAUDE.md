@@ -1,6 +1,7 @@
 # RS Inc Real Estate Multi-Agent Backend
 
 ## Tech Stack
+
 - **Runtime**: Deno with TypeScript
 - **Orchestration**: LangGraph (StateGraph with supervisor router pattern)
 - **LLM**: Anthropic Claude via @langchain/anthropic
@@ -19,10 +20,14 @@ START -> router -> qualifying_agent ----> router (loop)
 ```
 
 ### Pipeline Stages
-1. **Qualifying** - Qualify customer: gather location, rent/buy intent, budget; help pick a property and confirm visit intent
-2. **Scheduling** - Check availability, book visits, confirm the visit happened (terminal stage)
+
+1. **Qualifying** - Qualify customer: gather location, rent/buy intent, budget;
+   help pick a property and confirm visit intent
+2. **Scheduling** - Check availability, book visits, confirm the visit happened
+   (terminal stage)
 
 ### Key Patterns
+
 - Supervisor router (pure function) dispatches to stage agents based on state
 - Each agent is a ReAct loop (LLM -> tools -> LLM -> router)
 - MemorySaver checkpointer persists state per thread_id (session)
@@ -65,9 +70,11 @@ sh dev.sh
 sh ./compile.sh
 ```
 
-**Important:** Always verify code is functional by running `sh ./compile.sh` after making changes. This compiles the project with `deno compile -A --output bin/service ./src/main.ts` and will catch type errors and import issues.
+**Important:** Always verify code is functional by running `sh ./compile.sh`
+after making changes.
 
-## Environment Variables (.env.local)
+## Environment Variables (.env or .env.local)
+
 - `ANTHROPIC_APIKEY` - Anthropic API key
 - `VOYAGE_AI_APIKEY` - VoyageAI API key
 - `OPENAI_APIKEY` - OpenAI API key
@@ -77,6 +84,7 @@ sh ./compile.sh
 ## API
 
 ### POST /api/chat
+
 ```json
 // Request
 { "id": "uuid", "sid": "session-id", "message": "I want to buy an apartment in Santiago" }

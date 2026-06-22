@@ -16,6 +16,20 @@ export class CustomerMongo implements CustomerRepo {
     this.coll = db.collection<Customer>(COLLECTION)
   }
 
+  private _doc(dao: Customer): any {
+    if(!dao)
+      throw new Errors.ArgumentError('dao')
+    if(!dao.id)
+      throw new Errors.ArgumentError('dao.id')
+    if(!dao.mobile)
+      throw new Errors.ArgumentError('dao.mobile')
+    return {
+      id: dao.id,
+      name: dao.name,
+      mobile: dao.mobile,
+    }
+  }
+
   async delete(args: CustomerRepo.Delete): Promise<void> {
     if(!args)
       throw new Errors.ArgumentError('args')
@@ -39,7 +53,7 @@ export class CustomerMongo implements CustomerRepo {
       throw new Errors.ArgumentError('args')
     if(!args.customer)
       throw new Errors.ArgumentError('args.customer')
-    const dao = args.customer
-    await this.coll.replaceOne({ id: dao.id }, dao, { upsert: true })
+    const doc = this._doc(args.customer)
+    await this.coll.replaceOne({ id: doc.id }, doc, { upsert: true })
   }
 }

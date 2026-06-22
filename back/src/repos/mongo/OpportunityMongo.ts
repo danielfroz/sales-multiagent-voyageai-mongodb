@@ -65,11 +65,6 @@ export class OpportunityMongo implements OpportunityRepo {
       if(typeof(dao.property.size) !== 'number')
         throw new Errors.ArgumentError('dao.property.size.number')
     }
-    if(dao.version) {
-      if(typeof(dao.version) !== 'number')
-        throw new Errors.ArgumentError('dao.version.number')
-    }
-
     return {
       id: dao.id,
       created: new Date(dao.created),
@@ -92,7 +87,6 @@ export class OpportunityMongo implements OpportunityRepo {
       budget: dao.budget,
       summary: dao.summary,
       summaryUntilCreated: dao.summaryUntilCreated ? new Date(dao.summaryUntilCreated): null,
-      version: dao.version != null ? dao.version: 1
     }
   }
 
@@ -133,23 +127,6 @@ export class OpportunityMongo implements OpportunityRepo {
     if(!args.opportunity)
       throw new Errors.ArgumentError('args.opportunity')
     const doc = this._doc(args.opportunity)
-    // Optimistic concurrency: match the loaded version, persist version + 1.
-    // Stale writes either match nothing (no upsert) or, on an existing id, hit
-    // the unique `id` index as a dup-key — both surface as a conflict.
-    const version = doc.version ?? 0
-    try {
-      const res = await this.coll.replaceOne(
-        { id: doc.id, version },
-        { ...doc, version: version + 1 },
-        { upsert: true },
-      )
-      if(res.matchedCount === 0 && res.upsertedCount === 0)
-        throw new Errors.CodeError('conflict', `opportunity ${doc.id} modified concurrently`)
-    }
-    catch(e) {
-      if((e as { code?: number }).code === 11000)
-        throw new Errors.CodeError('conflict', `opportunity ${doc.id} modified concurrently`)
-      throw e
-    }
+    await this.coll.replaceOne({ id: doc.id }, doc, { upsert: true })
   }
 }

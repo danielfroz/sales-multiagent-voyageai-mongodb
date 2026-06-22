@@ -20,8 +20,6 @@ export interface Opportunity {
   status: Opportunity.Status
   summary?: string
   summaryUntilCreated?: Date|string
-  /** Optimistic-concurrency version. Incremented on each persisted save. */
-  version?: number
 }
 
 export namespace Opportunity {
