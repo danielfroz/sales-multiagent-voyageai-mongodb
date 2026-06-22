@@ -1,0 +1,6 @@
+back/node_modules
+back/bin
+front/.next
+front/node_modules
+.env.local
+.env.*.local
