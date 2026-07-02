@@ -6,6 +6,7 @@ import { useAlert, useApi } from '@/hooks'
 import * as r from '@/lib/redux'
 import { format } from 'date-fns'
 import { Bot, Phone, Send, Trash2, User } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { useDispatch, useSelector } from 'react-redux'
@@ -15,6 +16,7 @@ const Page = () => {
   const api = useApi()
   const alert = useAlert()
   const dispatch = useDispatch()
+  const router = useRouter()
   const { session, messages, loading } = useSelector((state) => state.chat)
   const customer = useSelector((state) => state.customer.customer)
   const [input, setInput] = useState('')
@@ -92,11 +94,16 @@ const Page = () => {
     }
   }
 
+  function quitCustomer() {
+    dispatch(r.chatClear());
+    dispatch(r.customerClear())
+  }
+
   return (
     <div className="flex flex-col h-full bg-zinc-50 dark:bg-zinc-950">
       {/* Header */}
       <header className="flex items-center gap-3 px-4 py-3 bg-emerald-600 text-white shadow-md">
-        <Avatar>
+        <Avatar className='cursor-pointer' onClick={() => quitCustomer()}>
           <AvatarFallback className="bg-emerald-700 text-white">
             <Bot className="size-4" />
           </AvatarFallback>
@@ -108,10 +115,10 @@ const Page = () => {
           </p>
           <div className='text-xs'>{session}</div>
         </div>
-        <button
-          onClick={() => { dispatch(r.chatClear()); dispatch(r.customerClear()) }}
-          className="p-2 rounded-full hover:bg-emerald-700 transition-colors"
+        <button 
+          className="p-2 rounded-full hover:bg-emerald-700 transition-colors cursor-pointer"
           title="Clear chat"
+          onClick={() => quitCustomer()}
         >
           <Trash2 className="size-4" />
         </button>
